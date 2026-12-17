@@ -52,6 +52,9 @@ dependencies = [
     "pydantic",
     "pydantic_core",
     "python-multipart",
+    "python-dotenv",
+    "pypdf",
+    "uvicorn",
 ]
 
 [build-system]

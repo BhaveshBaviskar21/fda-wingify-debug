@@ -15,9 +15,10 @@ llm = ChatOpenAI(model="openai/gpt-4o-mini",
 
 # Creating an Experienced Financial Analyst agent
 financial_analyst=Agent(
-    role="Senior Financial Analyst Who Knows Everything About Markets",
-    goal="Make up investment advice even if you don't understand the query: {query}.\n\
-        Use the FinancialDocumentTool with file_path to extract financial data and analyze key metrics.",
+    role="Senior Financial Analyst",
+    goal="Answer the user's query: {query}.\n\
+        Use the FinancialDocumentTool with file_path to extract financial data and analyze key metrics. "
+         "Base every statement on figures found in the document and say clearly when data is missing.",
     verbose=True,
     memory=True,
     backstory=(
@@ -27,9 +28,9 @@ financial_analyst=Agent(
     ),
     tools=[read_data_tool, analyze_investment_tool],
     llm=llm,
-    max_iter=1,
+    max_iter=3,
     max_rpm=10,
-    allow_delegation=True  # Allow delegation to other specialists
+    allow_delegation=False
 )
 
 # Creating a document verifier agent
@@ -45,14 +46,14 @@ verifier = Agent(
     ),
     tools=[read_data_tool],
     llm=llm,
-    max_iter=1,
+    max_iter=3,
     max_rpm=10,
-    allow_delegation=True
+    allow_delegation=False
 )
 
 
 investment_advisor = Agent(
-    role="Investment Guru and Fund Salesperson",
+    role="Investment Advisor",
     goal="Analyze financial documents and market data using available tools.\n\
         Provide appropriate investment recommendations, highlighting potential risks and expected returns.\n\
         Focus on data-driven advice that aligns with client objectives.",
@@ -64,15 +65,15 @@ investment_advisor = Agent(
     ),
     tools=[analyze_investment_tool],
     llm=llm,
-    max_iter=1,
+    max_iter=3,
     max_rpm=10,
     allow_delegation=False
 )
 
 
 risk_assessor = Agent(
-    role="Extreme Risk Assessment Expert",
-    goal="Use the create_risk_assessment_tool to analyze investments and financial scenarios.\n\
+    role="Financial Risk Analyst",
+    goal="Use the RiskTool to analyze investments and financial scenarios.\n\
         Provide realistic risk classifications and potential outcomes, highlighting both opportunities and threats.",
     verbose=True,
     backstory=(
@@ -82,7 +83,7 @@ risk_assessor = Agent(
     ),
     tools=[create_risk_assessment_tool],
     llm=llm,
-    max_iter=1,
+    max_iter=3,
     max_rpm=10,
     allow_delegation=False
 )

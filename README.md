@@ -18,8 +18,8 @@ This repository is the **debugged and stabilised version** of a deliberately bro
 
 | # | Agent | Task | Output |
 |---|---|---|---|
-| 1 | Financial Analyst | Extract and analyse key metrics | Revenue trend, profitability, liquidity, leverage, key observations |
-| 2 | Document Verifier | Confirm the file is a real financial document | Document type, financial elements found, confidence level, rationale |
+| 1 | Document Verifier | Confirm the file is a real financial document | Document type, financial elements found, confidence level, rationale |
+| 2 | Financial Analyst | Extract and analyse key metrics | Revenue trend, profitability, liquidity, leverage, key observations |
 | 3 | Investment Advisor | Turn the analysis into a recommendation | Buy / Hold / Sell, horizon, supporting factors, upside and downside |
 | 4 | Risk Assessor | Classify financial risk | Overall Low / Medium / High risk, credit, liquidity and profitability risk, mitigation ideas |
 
@@ -28,11 +28,11 @@ The response is returned as JSON, and live agent reasoning logs stream to the se
 ## Architecture
 
 ```
-Client ──► FastAPI  (main.py: /analyze, saves upload, cleans up afterwards)
+Client ──► FastAPI  (main.py: /analyze, validates the PDF, saves upload, cleans up afterwards)
               │
               ▼
           CrewAI Crew  (Process.sequential)
-              ├── agents.py  → 4 agents, GPT-4o-mini via LangChain, temperature 0
+              ├── agents.py  → 4 agents, GPT-4o-mini, temperature 0
               ├── task.py    → 4 tasks with structured expected outputs
               └── tools.py   → PDF reader (PyPDFLoader), investment & risk tools
 ```
@@ -55,13 +55,21 @@ Client ──► FastAPI  (main.py: /analyze, saves upload, cleans up afterwards
 **Problem:** the `/analyze` endpoint did not trigger the full crew, so the project worked as a script but not as a service.
 **Fix:** the endpoint now saves the uploaded file under a UUID name, runs the full sequential crew on it, returns a standard JSON response and always deletes the temporary file.
 
-### 5. Weak task definitions
-**Problem:** vague task descriptions gave shallow, unstructured answers.
-**Fix:** rewrote every task with domain-specific instructions (revenue trends, margins, liquidity, leverage, credit risk) and explicit structured `expected_output` formats. Agent backstories were rewritten to reflect real financial-analysis experience.
+### 5. Harmful agent prompts and weak task definitions
+**Problem:** agents were told to *"make up investment advice even if you don't understand the query"* and had roles like *"Investment Guru and Fund Salesperson"* and *"Extreme Risk Assessment Expert"*. Vague task descriptions gave shallow, unstructured answers.
+**Fix:** replaced them with professional roles (Senior Financial Analyst, Financial Document Verifier, Investment Advisor, Financial Risk Analyst) and goals that require every statement to be based on figures in the document. Rewrote every task with domain-specific instructions (revenue trends, margins, liquidity, leverage, credit risk) and explicit structured `expected_output` formats.
 
-### 6. Tool layer
-**Problem:** the tools pulled out raw text without any financial structure.
-**Fix:** the PDF reader now cleans page text; the investment tool picks out revenue, profit and debt/liability lines and gives a basic recommendation; the risk tool assigns a Low / Medium / High level.
+### 6. Wrong execution order and agents stopping early
+**Problem:** the document was verified *after* it had already been analysed, and `max_iter=1` made agents stop before they could use their tools.
+**Fix:** verification now runs first, `max_iter` is 3, and delegation is turned off so the sequential pipeline stays predictable.
+
+### 7. Tool layer crashes
+**Problem:** the risk tool crashed on every call (`AttributeError: 'list' object has no attribute 'lower'`), the investment tool contained a loop that did nothing, and the PDF reader failed with an unclear error on a missing file. The tools also pulled out raw text without any financial structure.
+**Fix:** the risk tool now scans the text for loss, impairment, default and going-concern signals and returns a Low / Medium / High level with the reason. The investment tool cleans the text and picks out revenue, profit and debt/liability lines for a basic recommendation. The PDF reader returns a clear message when the file is missing.
+
+### 8. API input handling
+**Problem:** the user's question was split into a list of words (`query.split()`) before it reached the agents, any file type was accepted, and the blocking crew run froze the server while it worked.
+**Fix:** the query is now trimmed, not split. Uploads must be real PDFs (checked by extension and file signature), and the crew runs in a worker thread so the API stays responsive.
 
 ## Getting started
 
@@ -78,10 +86,11 @@ pip install uv
 uv pip install .
 ```
 
-Create `.env` in the project root:
+Copy the example environment file and add your key:
 
-```
-OPENAI_API_KEY=your_api_key_here
+```bash
+cp .env.example .env
+# then edit .env: OPENAI_API_KEY=your_api_key_here
 ```
 
 Start the API:
@@ -106,13 +115,14 @@ fda-wingify-debug/
 ├── tools.py          # PDF reader, investment and risk tools
 ├── pyproject.toml    # Pinned dependencies
 ├── requirements.txt
+├── .env.example      # Template for your OpenAI key
 ├── data/sample.pdf   # Sample financial report
 └── image.png         # Example result
 ```
 
 ## Tech stack
 
-Python 3.12 · CrewAI · LangChain · OpenAI GPT-4o-mini · FastAPI · Uvicorn · PyPDF · python-dotenv · uv
+Python 3.12 · CrewAI · LangChain · LiteLLM · OpenAI GPT-4o-mini · FastAPI · Uvicorn · PyPDF · python-dotenv · uv
 
 ## Skills demonstrated
 

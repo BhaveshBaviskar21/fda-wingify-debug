@@ -1,5 +1,6 @@
 ## Importing libraries and files
 import os
+import re
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -7,9 +8,19 @@ from crewai.tools import tool
 from langchain_community.document_loaders import PyPDFLoader
 
 
+def _clean_lines(financial_document_data: str) -> list[str]:
+    """Split extracted text into non-empty lines with repeated whitespace collapsed."""
+    lines = []
+    for line in financial_document_data.split("\n"):
+        line = re.sub(r"\s+", " ", line).strip()
+        if line:
+            lines.append(line)
+    return lines
+
+
 ## Creating custom pdf reader tool
 @tool("FinancialDocumentTool")
-def read_data_tool(file_path: str="") -> str:
+def read_data_tool(file_path: str = "data/sample.pdf") -> str:
     """Tool to read data from a pdf file from a file_path
 
     Args:
@@ -18,7 +29,9 @@ def read_data_tool(file_path: str="") -> str:
     Returns:
         str: Full Financial Document file
     """
-        
+    if not file_path or not os.path.exists(file_path):
+        return f"Error: file not found at '{file_path}'"
+
     pdf_data = PyPDFLoader(file_path)
     docs = pdf_data.load_and_split()
 
@@ -28,12 +41,13 @@ def read_data_tool(file_path: str="") -> str:
         content = data.page_content
         content = content.replace("\n\n", "\n").strip()
         full_report += content + "\n"
-        
+
     return full_report
+
 
 ## Creating Investment Analysis Tool
 @tool("InvestmentTool")
-async def analyze_investment_tool(financial_document_data: str = "") -> str:
+def analyze_investment_tool(financial_document_data: str = "") -> str:
     """
     Analyze extracted financial document text and provide basic investment insights.
 
@@ -46,45 +60,36 @@ async def analyze_investment_tool(financial_document_data: str = "") -> str:
     Returns:
         str: Investment analysis summary with a Buy/Hold/Sell style recommendation.
     """
-    # Process and analyze the financial document data
-    processed_data = financial_document_data.split("\n")
-    
-    # Clean up the data format
-    i = 0
-    while i < len(processed_data):
-        if processed_data[i:i+2] == "  ":  # Remove double spaces
-            processed_data = processed_data[:i] + processed_data[i+1:]
-        else:
-            i += 1
-            
-    # TODO: Implement investment analysis logic here
+    processed_data = _clean_lines(financial_document_data)
 
     revenue, profit, debt_ratio = None, None, None
     for line in processed_data:
-        if "revenue" in line.lower():
+        lower = line.lower()
+        if revenue is None and "revenue" in lower:
             revenue = line
-        if "profit" in line.lower():
+        if profit is None and ("profit" in lower or "net income" in lower):
             profit = line
-        if "debt" in line.lower() or "liabilities" in line.lower():
+        if debt_ratio is None and ("debt" in lower or "liabilities" in lower):
             debt_ratio = line
-    
+
     analysis = "Investment Analysis Report:\n"
     analysis += f"Revenue Insight: {revenue or 'Not Found'}\n"
     analysis += f"Profit Insight: {profit or 'Not Found'}\n"
     analysis += f"Debt Ratio Insight: {debt_ratio or 'Not Found'}\n"
-    
+
     # Basic recommendation logic
     if profit and "increase" in profit.lower():
         recommendation = "Recommendation: Consider buying or holding stocks."
     else:
         recommendation = "Recommendation: Be cautious, consider holding or selling."
-    
+
     analysis += recommendation
     return analysis
 
+
 ## Creating Risk Assessment Tool
 @tool("RiskTool")
-async def create_risk_assessment_tool(financial_document_data: str = "") -> str:        
+def create_risk_assessment_tool(financial_document_data: str = "") -> str:
     """
     Generate a financial risk assessment based on extracted document text.
 
@@ -97,12 +102,19 @@ async def create_risk_assessment_tool(financial_document_data: str = "") -> str:
     Returns:
         str: Risk level classification with a short explanation.
     """
-    processed_data = financial_document_data.split("\n")
-    # TODO: Implement risk assessment logic here
-    risk = "Medium Risk"
-    if "debt" in processed_data.lower() or "loss" in processed_data.lower():
+    text = financial_document_data.lower()
+
+    risk_signals = [term for term in ("net loss", "operating loss", "impairment", "default", "going concern") if term in text]
+    positive_signals = [term for term in ("profit increase", "revenue growth", "record revenue", "increase") if term in text]
+
+    if risk_signals:
         risk = "High Risk"
-    elif "profit" in processed_data.lower() and "increase" in processed_data.lower():
+        reason = f"risk indicators found: {', '.join(risk_signals)}"
+    elif "profit" in text and positive_signals:
         risk = "Low Risk"
-    
-    return f"Risk Assessment: {risk}"
+        reason = f"profitability with positive indicators: {', '.join(positive_signals)}"
+    else:
+        risk = "Medium Risk"
+        reason = "no strong positive or negative indicators found"
+
+    return f"Risk Assessment: {risk} ({reason})"
